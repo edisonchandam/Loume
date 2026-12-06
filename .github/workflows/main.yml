@@ -1,65 +1,14 @@
-name: Build AI Studio APK
-
-on:
-  push:
-    paths:
-      - '**.zip'
-  workflow_dispatch:
-    inputs:
-      zip_file:
-        description: 'Zip filename to build (e.g. loumee.zip). Leave blank for latest.'
-        required: false
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Find and unpack zip
-        run: |
-          ZIP_FILE="${{ inputs.zip_file }}"
-          if [ -z "$ZIP_FILE" ]; then
-            ZIP_FILE=$(git diff-tree --no-commit-id --name-only -r HEAD | grep '\.zip$' | head -n 1)
-          fi
-          if [ -z "$ZIP_FILE" ]; then
-            ZIP_FILE=$(ls -t *.zip | head -n 1)
-          fi
-          echo "Building: $ZIP_FILE"
-          echo "APP_NAME=${ZIP_FILE%.zip}" >> $GITHUB_ENV
-          mkdir -p project
-          unzip -q "$ZIP_FILE" -d project
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.3.1'
-
-      - name: Accept Android SDK licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-
-      - name: Create debug keystore
+      - name: Create consistent debug keystore
         working-directory: project
         run: |
           keytool -genkey -v -keystore debug.keystore \
             -storepass android -alias androiddebugkey -keypass android \
             -keyalg RSA -keysize 2048 -validity 10000 \
+            -startdate "2026/01/01 00:00:00" \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build Debug APK
+      - name: Print SHA-1 Fingerprint
         working-directory: project
-        run: gradle assembleDebug --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.APP_NAME }}-APK
-          path: project/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          keytool -list -v -keystore debug.keystore \
+            -alias androiddebugkey -storepass android -keypass android | grep "SHA1:"
